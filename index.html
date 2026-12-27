@@ -1,0 +1,1599 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TRANSIB SERVICE</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Geologica:wght@400;600&display=swap" rel="stylesheet">
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        html, body {
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            font-family: 'Geologica', sans-serif;
+            background-color: #000;
+            color: #fff;
+        }
+
+        /* === СКРЫТИЕ ДО АВТОРИЗАЦИИ === */
+        body.not-authenticated .top-bar-authed,
+        body.not-authenticated .cmd-trigger,
+        body.not-authenticated .account-panels {
+            display: none;
+        }
+
+        /* === КНОПКА ВХОДА ПРОПАДАЕТ ПОСЛЕ АВТОРИЗАЦИИ === */
+        body:not(.not-authenticated) #btn-tg-auth {
+            display: none;
+        }
+
+        /* === ЛОГОТИП: ПЛАВНО ЛЕВЕЕ И ЧУТЬ НИЖЕ ПЛЕЕРА === */
+        body:not(.not-authenticated) .hero {
+            align-items: start;
+        }
+
+        body:not(.not-authenticated) .container {
+            position: relative;
+            z-index: 15;
+            align-items: flex-start;
+            text-align: left;
+            padding-top: 0;
+        }
+
+        body:not(.not-authenticated) h1 {
+            font-size: clamp(22px, 2.2vw, 32px);
+            line-height: 0.96;
+            margin-bottom: 0;
+            text-align: left;
+            opacity: 0.88;
+            transform: translate(-16px, 42px);
+        }
+
+        .page-shell {
+            position: relative;
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            display: grid;
+            grid-template-rows: minmax(0, 1fr) auto;
+            background: #000;
+        }
+
+        .page-shell::before {
+            content: '';
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle at 20% 35%, rgba(255, 255, 255, 0.07), transparent 58%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* === ВИЗУАЛИЗАТОР ВОЛН === */
+        #wave-canvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        /* === СКРЫВАЕМЫЙ ПЛЕЕР + СДВИГАЕМЫЙ ЛОГОТИП СВЕРХУ СЛЕВА === */
+        .top-bar-authed {
+            position: fixed;
+            top: 20px;
+            left: 24px;
+            z-index: 30;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            max-width: calc(100vw - 140px);
+        }
+
+        .player-dock {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        .player-toggle-btn {
+            height: 40px;
+            padding: 0 16px;
+            border-radius: 999px;
+            background: rgba(14, 14, 14, 0.78);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+            color: rgba(255, 255, 255, 0.9);
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+        }
+
+        .player-dock.expanded .player-toggle-btn,
+        .player-toggle-btn:hover {
+            background: #fff;
+            color: #000;
+            border-color: #fff;
+        }
+
+        .audio-player-panel {
+            position: absolute;
+            top: 0;
+            left: 0;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 4px 14px 4px 6px;
+            height: 40px;
+            border-radius: 999px;
+            background: rgba(14, 14, 14, 0.92);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            backdrop-filter: blur(14px);
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65);
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transform: translateX(-8px) scale(0.98);
+            transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s ease;
+            white-space: nowrap;
+        }
+
+        .player-dock.expanded .audio-player-panel {
+            opacity: 1;
+            visibility: visible;
+            pointer-events: auto;
+            transform: translateX(0) scale(1);
+        }
+
+        .top-brand-label {
+            font-size: 13px;
+            font-weight: 600;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: rgba(255, 255, 255, 0.85);
+            white-space: nowrap;
+            user-select: none;
+            transform: translateX(0);
+            transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+        }
+
+        .top-bar-authed.player-open .top-brand-label {
+            transform: translateX(calc(var(--player-panel-width, 390px) - 86px));
+            opacity: 0.95;
+        }
+
+        .player-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.08);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            color: #fff;
+            border-radius: 999px;
+            cursor: pointer;
+            font-family: inherit;
+            transition: background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.15s ease;
+        }
+
+        .player-btn:hover,
+        .player-btn.active {
+            background: #fff;
+            color: #000;
+            box-shadow: 0 0 14px rgba(255, 255, 255, 0.45);
+        }
+
+        .player-btn:active { transform: scale(0.95); }
+        .player-play { width: 32px; height: 32px; flex-shrink: 0; }
+
+        .player-skip {
+            height: 28px;
+            padding: 0 10px;
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+
+        .player-meta { display: flex; flex-direction: column; gap: 3px; min-width: 110px; }
+
+        .player-title {
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.04em;
+            color: rgba(255, 255, 255, 0.92);
+            max-width: 135px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .player-progress-wrap { display: flex; align-items: center; gap: 6px; }
+
+        .player-progress {
+            position: relative;
+            width: 80px;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.18);
+            border-radius: 999px;
+            cursor: pointer;
+            overflow: hidden;
+        }
+
+        .player-progress-fill {
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 100%;
+            width: 0%;
+            background: #fff;
+            box-shadow: 0 0 8px rgba(255, 255, 255, 0.9);
+            border-radius: 999px;
+            pointer-events: none;
+        }
+
+        .player-time {
+            font-size: 10px;
+            color: rgba(255, 255, 255, 0.58);
+            font-variant-numeric: tabular-nums;
+            min-width: 30px;
+        }
+
+        .player-upload { width: 28px; height: 28px; flex-shrink: 0; }
+
+        /* === IPOD === */
+        .ipod-modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.88);
+            backdrop-filter: blur(14px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 110;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.25s ease, visibility 0.25s ease;
+            padding: 16px;
+        }
+
+        .ipod-modal-overlay.active { opacity: 1; visibility: visible; }
+
+        .ipod-device {
+            width: 284px;
+            padding: 20px 20px 24px;
+            border-radius: 36px;
+            background: rgba(0, 0, 0, 0.65);
+            border: 1.5px solid #fff;
+            box-shadow: 0 24px 64px rgba(0, 0, 0, 0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 22px;
+            transform: scale(0.95) translateY(8px);
+            transition: transform 0.25s ease;
+        }
+
+        .ipod-modal-overlay.active .ipod-device { transform: scale(1) translateY(0); }
+
+        .ipod-screen {
+            width: 100%;
+            height: 182px;
+            border: 1.5px solid #fff;
+            border-radius: 14px;
+            padding: 11px 13px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            overflow: hidden;
+        }
+
+        .ipod-screen-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding-bottom: 6px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.45);
+            font-size: 10px;
+            font-weight: 600;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+        }
+
+        .ipod-close-x {
+            background: none;
+            border: none;
+            color: #fff;
+            font-family: inherit;
+            font-size: 16px;
+            line-height: 1;
+            cursor: pointer;
+            opacity: 0.75;
+        }
+
+        .ipod-close-x:hover { opacity: 1; }
+
+        .ipod-view-list {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            flex: 1;
+            padding: 6px 0;
+            overflow-y: auto;
+            scrollbar-width: none;
+        }
+
+        .ipod-view-list::-webkit-scrollbar,
+        .ipod-view-list.hidden { display: none; }
+
+        .ipod-track-item {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 8px;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            background: transparent;
+            color: #fff;
+            font-family: inherit;
+            font-size: 12px;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .ipod-track-item:hover { border-color: rgba(255, 255, 255, 0.55); }
+        .ipod-track-item.active { border-color: #fff; background: #fff; color: #000; font-weight: 600; }
+        .ipod-track-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+        .ipod-view-now { display: none; flex-direction: column; justify-content: space-between; flex: 1; padding: 10px 0 2px; }
+        .ipod-view-now.active { display: flex; }
+        .ipod-now-info { display: flex; flex-direction: column; gap: 4px; }
+        .ipod-now-index { font-size: 10px; letter-spacing: 0.08em; opacity: 0.65; }
+        .ipod-now-title { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .ipod-now-artist { font-size: 11px; opacity: 0.7; }
+        .ipod-progress-wrap { display: flex; flex-direction: column; gap: 5px; }
+        .ipod-progress-bar { position: relative; width: 100%; height: 7px; border: 1px solid #fff; border-radius: 999px; cursor: pointer; overflow: hidden; }
+        .ipod-progress-fill { position: absolute; top: 0; left: 0; height: 100%; width: 0%; background: #fff; pointer-events: none; }
+        .ipod-time-row { display: flex; justify-content: space-between; font-size: 10px; font-variant-numeric: tabular-nums; opacity: 0.75; }
+
+        .ipod-wheel {
+            position: relative;
+            width: 180px;
+            height: 180px;
+            border-radius: 50%;
+            border: 1.5px solid #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            user-select: none;
+        }
+
+        .wheel-btn { position: absolute; background: transparent; border: none; color: #fff; font-family: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 8px; }
+        .wheel-menu { top: 13px; left: 50%; transform: translateX(-50%); font-size: 10px; font-weight: 600; letter-spacing: 0.14em; }
+        .wheel-prev { left: 11px; top: 50%; transform: translateY(-50%); }
+        .wheel-next { right: 11px; top: 50%; transform: translateY(-50%); }
+        .wheel-play { bottom: 11px; left: 50%; transform: translateX(-50%); }
+        .wheel-center { width: 64px; height: 64px; border-radius: 50%; border: 1.5px solid #fff; background: transparent; color: #fff; font-family: inherit; font-size: 10px; font-weight: 600; letter-spacing: 0.1em; cursor: pointer; }
+        .wheel-center:hover { background: rgba(255, 255, 255, 0.16); }
+
+        /* === КОМАНДНАЯ СТРОКА === */
+        .cmd-trigger {
+            position: fixed;
+            top: 20px;
+            right: 24px;
+            z-index: 30;
+            height: 44px;
+            padding: 0 16px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            border-radius: 999px;
+            background: rgba(14, 14, 14, 0.72);
+            border: 1px solid rgba(255, 255, 255, 0.16);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+            color: rgba(255, 255, 255, 0.88);
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .cmd-trigger:hover { background: #fff; color: #000; border-color: #fff; }
+        .cmd-trigger-hint { font-size: 11px; opacity: 0.55; padding: 2px 6px; border-radius: 6px; border: 1px solid currentColor; }
+
+        .cmd-overlay {
+            position: fixed;
+            inset: 0;
+            z-index: 120;
+            display: flex;
+            align-items: flex-start;
+            justify-content: center;
+            padding: 18vh 16px 16px;
+            background: rgba(0, 0, 0, 0.65);
+            backdrop-filter: blur(10px);
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.2s ease, visibility 0.2s ease;
+        }
+
+        .cmd-overlay.active { opacity: 1; visibility: visible; }
+        .cmd-box { width: 100%; max-width: 520px; background: rgba(16, 16, 16, 0.96); border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 18px; padding: 14px 16px; }
+        .cmd-form { display: flex; align-items: center; gap: 10px; }
+        .cmd-prefix { color: rgba(255, 255, 255, 0.45); font-weight: 600; font-size: 16px; }
+        .cmd-input { flex: 1; background: transparent; border: none; outline: none; color: #fff; font-family: inherit; font-size: 16px; padding: 6px 0; }
+        .cmd-status { margin-top: 8px; font-size: 12px; color: rgba(255, 255, 255, 0.5); min-height: 16px; }
+        .cmd-status.error { color: #ff6b6b; }
+
+        /* === BAD APPLE & HESOYAM === */
+        .bad-apple-overlay { position: fixed; inset: 0; z-index: 200; background: #000; display: none; align-items: center; justify-content: center; }
+        .bad-apple-overlay.active { display: flex; }
+        .bad-apple-frame { width: 100vw; height: 100dvh; object-fit: contain; border: none; background: #000; }
+        .bad-apple-controls { position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%); z-index: 201; display: inline-flex; gap: 10px; padding: 8px 12px; border-radius: 999px; opacity: 0; transition: opacity 0.25s ease; }
+        .bad-apple-overlay:hover .bad-apple-controls, .bad-apple-overlay.paused .bad-apple-controls { opacity: 1; }
+        .bad-apple-pause { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); border: 1px solid rgba(255, 255, 255, 0.25); color: #fff; cursor: pointer; }
+        .bad-apple-close { position: fixed; top: 20px; right: 24px; z-index: 201; padding: 10px 18px; border-radius: 999px; background: rgba(0, 0, 0, 0.72); border: 1px solid rgba(255, 255, 255, 0.35); color: #fff; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+
+        .hesoyam-toast { position: fixed; right: 24px; bottom: 64px; z-index: 180; width: min(340px, calc(100vw - 32px)); border-radius: 16px; overflow: hidden; background: rgba(10, 10, 10, 0.92); border: 1.5px solid #fff; pointer-events: none; opacity: 0; transform: translateY(14px) scale(0.96); }
+        .hesoyam-toast.active { opacity: 1; transform: translateY(0) scale(1); transition: opacity 0.18s ease, transform 0.18s ease; }
+        .hesoyam-toast video { display: block; width: 100%; max-height: 210px; object-fit: cover; background: #000; }
+
+        /* === ГЛАВНАЯ СЕТКА === */
+        .hero {
+            position: relative;
+            z-index: 2;
+            width: 100%;
+            max-width: 1560px;
+            min-height: 0;
+            margin: 0 auto;
+            display: grid;
+            grid-template-columns: minmax(170px, 0.55fr) minmax(320px, 420px) minmax(340px, 600px);
+            align-items: center;
+            gap: clamp(20px, 3vw, 48px);
+            padding: clamp(72px, 8vh, 88px) clamp(20px, 3.5vw, 56px) 18px;
+        }
+
+        body.not-authenticated .hero {
+            max-width: 1480px;
+            grid-template-columns: minmax(0, 1.05fr) minmax(360px, 600px);
+            gap: clamp(24px, 4vw, 76px);
+        }
+
+        .container {
+            position: relative;
+            z-index: 2;
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+        }
+
+        h1 {
+            font-size: clamp(46px, 7.6vw, 124px);
+            font-weight: 600;
+            line-height: 0.88;
+            margin-bottom: clamp(20px, 3vh, 36px);
+            text-transform: uppercase;
+            letter-spacing: -0.03em;
+            text-align: center;
+            transition: font-size 0.28s ease, transform 0.28s ease, opacity 0.28s ease;
+        }
+
+        .brand-second-line { display: block; }
+
+        .btn-main {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 18px 42px;
+            background-color: #fff;
+            color: #000;
+            text-decoration: none;
+            font-weight: 600;
+            text-transform: uppercase;
+            border-radius: 50px;
+            transition: transform 0.22s ease, box-shadow 0.22s ease, background-color 0.22s ease, color 0.22s ease;
+            cursor: pointer;
+            border: none;
+            font-size: clamp(15px, 1.45vw, 22px);
+            font-family: inherit;
+        }
+
+        .btn-main svg { width: 24px; height: 24px; flex-shrink: 0; fill: currentColor; }
+
+        .btn-main:hover,
+        .btn-main:focus-visible {
+            transform: translateY(-2px);
+            background-color: #2AABEE;
+            color: #fff;
+            box-shadow: 0 0 32px rgba(42, 171, 238, 0.65);
+            outline: none;
+        }
+
+        /* === БЛОКИ ПРОФИЛЯ И ПОДПИСКИ === */
+        .account-panels {
+            position: relative;
+            z-index: 3;
+            width: 100%;
+            height: 100%;
+            min-height: 0;
+            max-height: 76dvh;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .panel-section {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            min-height: 0;
+        }
+
+        .panel-section h2,
+        .project-news h2 {
+            color: #fff;
+            font-size: 17px;
+            font-weight: 600;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            flex-shrink: 0;
+        }
+
+        .panel-frame,
+        .project-news-frame {
+            flex: 1;
+            min-height: 0;
+            padding: 10px;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 18px;
+            background: rgba(10, 10, 10, 0.72);
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+            scrollbar-width: thin;
+            scrollbar-color: rgba(255, 255, 255, 0.25) transparent;
+        }
+
+        .panel-card {
+            padding: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.07);
+            border-radius: 12px;
+            background: rgba(0, 0, 0, 0.38);
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .panel-kv {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            font-size: 13px;
+        }
+
+        .panel-kv span:first-child { color: rgba(255, 255, 255, 0.52); }
+        .panel-kv span:last-child { color: #fff; font-weight: 600; text-align: right; }
+
+        .panel-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+            margin-top: 4px;
+        }
+
+        .panel-btn {
+            flex: 1;
+            min-width: 110px;
+            padding: 9px 12px;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            background: rgba(255, 255, 255, 0.08);
+            color: #fff;
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+        }
+
+        .panel-btn:hover { background: #fff; color: #000; border-color: #fff; }
+        .panel-btn.tg:hover { background: #2AABEE; color: #fff; border-color: #2AABEE; }
+        .panel-btn.danger:hover { background: #ff6b6b; color: #000; border-color: #ff6b6b; }
+
+        .sub-url-row {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .sub-url-input {
+            flex: 1;
+            min-width: 0;
+            padding: 8px 10px;
+            border-radius: 10px;
+            border: 1px solid rgba(42, 171, 238, 0.35);
+            background: rgba(0, 0, 0, 0.55);
+            color: #9be0ff;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 11px;
+            outline: none;
+        }
+
+        .development-ticker {
+            position: relative;
+            z-index: 4;
+            width: 100vw;
+            height: 44px;
+            margin-bottom: 52px;
+            overflow: hidden;
+            display: flex;
+            align-items: center;
+            background: #fff;
+            color: #000;
+            user-select: none;
+        }
+
+        .development-ticker-track {
+            display: flex;
+            width: max-content;
+            flex-shrink: 0;
+            animation: ticker-right 28s linear infinite;
+            transform: translate3d(-50%, 0, 0);
+            will-change: transform;
+        }
+
+        .development-ticker-group {
+            display: flex;
+            align-items: center;
+            flex-shrink: 0;
+            gap: 36px;
+            padding-right: 36px;
+            white-space: nowrap;
+            font-size: 15px;
+            font-weight: 600;
+            letter-spacing: 0.02em;
+        }
+
+        @keyframes ticker-right {
+            0% { transform: translate3d(-50%, 0, 0); }
+            100% { transform: translate3d(0%, 0, 0); }
+        }
+
+        .project-news {
+            position: relative;
+            z-index: 3;
+            width: 100%;
+            height: 100%;
+            min-height: 0;
+            max-height: 76dvh;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .news-state { color: rgba(255, 255, 255, 0.68); font-size: 13px; line-height: 1.45; padding: 8px 4px; }
+        .news-card { padding: 10px 12px; margin-bottom: 8px; border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 12px; background: rgba(0, 0, 0, 0.38); }
+        .news-card:last-child { margin-bottom: 0; }
+        .news-card-date { color: rgba(255, 255, 255, 0.45); font-size: 11px; margin-bottom: 4px; }
+        .news-card-lead { display: block; font-weight: 600; margin-bottom: 10px; }
+        .news-card-text { color: rgba(255, 255, 255, 0.9); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; white-space: pre-line; }
+        .news-card-media { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; margin-bottom: 7px; }
+        .news-card-image { display: block; width: 100%; max-height: 250px; object-fit: cover; background: #000; border-radius: 8px; }
+        .news-card-link { display: inline-block; margin-top: 6px; color: #fff; font-size: 12px; text-decoration: none; opacity: 0.72; }
+        .news-card-link:hover { opacity: 1; text-decoration: underline; }
+
+        .project-news-tg-link {
+            align-self: flex-start;
+            flex-shrink: 0;
+            display: inline-flex;
+            color: rgba(255, 255, 255, 0.45);
+            padding: 2px 0;
+            transition: color 0.2s ease, transform 0.2s ease;
+        }
+
+        .project-news-tg-link:hover { color: #2AABEE; transform: translateY(-1px); }
+        .project-news-tg-link svg { width: 24px; height: 24px; fill: currentColor; }
+
+        .legal-links { position: fixed; left: 24px; bottom: 12px; z-index: 20; display: flex; align-items: center; gap: 18px; }
+        .btn-secondary { background: rgba(0, 0, 0, 0.78); backdrop-filter: blur(8px); border: none; color: rgba(255, 255, 255, 0.68); font-family: inherit; cursor: pointer; font-size: 12px; padding: 6px 10px; border-radius: 8px; }
+        .btn-secondary:hover { color: #fff; }
+
+        /* === МОДАЛКИ === */
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.88);
+            backdrop-filter: blur(14px);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            opacity: 0;
+            visibility: hidden;
+            transition: opacity 0.25s ease, visibility 0.25s ease;
+            padding: 16px;
+        }
+
+        .modal-overlay.active { opacity: 1; visibility: visible; }
+        .modal-content { background: #111; padding: 32px 24px; border-radius: 24px; width: 100%; max-width: 460px; border: 1px solid rgba(255, 255, 255, 0.12); display: flex; flex-direction: column; max-height: 88dvh; }
+        .modal-content.wide { max-width: 680px; }
+        .modal-content h2 { font-weight: 600; text-transform: uppercase; margin-bottom: 16px; font-size: 20px; color: #fff; text-align: center; }
+        .modal-copy { text-align: center; font-size: 15px; line-height: 1.55; opacity: 0.84; margin-bottom: 20px; }
+
+        .tg-widget-box { min-height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; margin: 8px 0 18px; }
+        .tg-hint { font-size: 12px; line-height: 1.5; color: rgba(255, 255, 255, 0.62); text-align: center; max-width: 380px; }
+        .tg-demo-btn { padding: 11px 20px; border-radius: 999px; border: 1px solid rgba(42, 171, 238, 0.55); background: rgba(42, 171, 238, 0.14); color: #9be0ff; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+        .tg-demo-btn:hover { background: #2AABEE; color: #fff; }
+
+        .guide-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+        .guide-tab { padding: 8px 14px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.16); background: rgba(255, 255, 255, 0.05); color: #fff; font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+        .guide-tab.active { background: #2AABEE; border-color: #2AABEE; color: #fff; }
+        .guide-body { overflow-y: auto; max-height: 48dvh; padding: 14px 16px; border-radius: 16px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); font-size: 14px; line-height: 1.6; margin-bottom: 16px; }
+        .guide-body ol { padding-left: 20px; }
+        .guide-body li { margin-bottom: 8px; }
+
+        .legal-scroll { overflow-y: auto; max-height: 55dvh; margin-bottom: 20px; padding-right: 6px; font-size: 14px; line-height: 1.6; color: rgba(255, 255, 255, 0.88); }
+        .legal-scroll h4 { margin: 16px 0 6px; font-size: 15px; color: #fff; }
+        .legal-scroll h4:first-child { margin-top: 0; }
+        .legal-scroll p { margin-bottom: 10px; }
+
+        @media (max-width: 1180px) {
+            html, body { overflow: auto; height: auto; }
+            .page-shell { height: auto; min-height: 100dvh; }
+            .hero,
+            body.not-authenticated .hero {
+                grid-template-columns: 1fr;
+                padding: 74px 16px 18px;
+                gap: 20px;
+            }
+            body:not(.not-authenticated) .container { align-items: center; text-align: center; }
+            body:not(.not-authenticated) h1 { transform: none; text-align: center; }
+            .top-bar-authed.player-open .top-brand-label { transform: none; opacity: 0.25; }
+            .account-panels,
+            .project-news { max-height: none; }
+            .development-ticker { height: 38px; margin-bottom: 44px; }
+            .btn-main { width: 100%; max-width: 360px; padding: 16px 26px; }
+            .legal-links { left: 12px; right: 12px; bottom: 8px; justify-content: center; flex-wrap: wrap; gap: 4px 12px; }
+        }
+    </style>
+</head>
+<body class="not-authenticated">
+    <audio id="bg-audio" src="music.mp3" preload="metadata" crossorigin="anonymous"></audio>
+    <canvas id="wave-canvas" aria-hidden="true"></canvas>
+
+    <!-- Скрываемый плеер + логотип правее -->
+    <div class="top-bar-authed" id="top-bar-authed">
+        <div class="player-dock" id="player-dock">
+            <button class="player-toggle-btn" id="btn-player-expand" type="button" aria-expanded="false">
+                <span>♪</span>
+                <span>Плеер</span>
+            </button>
+
+            <div class="audio-player-panel" id="audio-player-panel" aria-label="Аудиоплеер">
+                <button class="player-btn player-play" id="btn-play" type="button" aria-label="Воспроизвести или поставить на паузу">
+                    <svg id="icon-play" width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                    <svg id="icon-pause" width="15" height="15" viewBox="0 0 24 24" fill="currentColor" style="display: none;"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+                </button>
+                <div class="player-meta">
+                    <div class="player-title" id="track-title">music.mp3</div>
+                    <div class="player-progress-wrap">
+                        <div class="player-progress" id="progress-bar" role="slider" aria-label="Прогресс трека">
+                            <div class="player-progress-fill" id="progress-fill"></div>
+                        </div>
+                        <span class="player-time" id="time-display">0:00</span>
+                    </div>
+                </div>
+                <button class="player-btn player-skip" id="btn-skip" type="button" title="Перемотать на 30 секунд вперёд">+30с</button>
+                <label class="player-btn player-upload" title="Выбрать свой аудиофайл">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>
+                    </svg>
+                    <input type="file" id="audio-file-input" accept="audio/*" hidden>
+                </label>
+                <button class="player-btn player-skip" id="btn-ipod-toggle" type="button" aria-expanded="false" aria-controls="ipod-modal" title="Открыть iPod-плеер">iPod</button>
+            </div>
+        </div>
+
+        <span class="top-brand-label" id="top-brand-label">v. 01.02</span>
+    </div>
+
+    <!-- iPod -->
+    <div class="ipod-modal-overlay" id="ipod-modal" role="dialog" aria-modal="true" aria-label="iPod плеер" onclick="closeByOverlay(event)">
+        <div class="ipod-device">
+            <div class="ipod-screen">
+                <div class="ipod-screen-header">
+                    <span id="ipod-status-label">ТРЕКИ</span>
+                    <button class="ipod-close-x" id="ipod-close" type="button" aria-label="Закрыть iPod">×</button>
+                </div>
+                <div class="ipod-view-list" id="ipod-track-list"></div>
+                <div class="ipod-view-now" id="ipod-view-now">
+                    <div class="ipod-now-info">
+                        <div class="ipod-now-index" id="ipod-now-index">1 / 3</div>
+                        <div class="ipod-now-title" id="ipod-now-title">music.mp3</div>
+                        <div class="ipod-now-artist" id="ipod-now-artist">TRANSIB</div>
+                    </div>
+                    <div class="ipod-progress-wrap">
+                        <div class="ipod-progress-bar" id="ipod-progress-bar" role="slider" aria-label="Прогресс трека в iPod">
+                            <div class="ipod-progress-fill" id="ipod-progress-fill"></div>
+                        </div>
+                        <div class="ipod-time-row">
+                            <span id="ipod-time-current">0:00</span>
+                            <span id="ipod-time-total">0:00</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="ipod-wheel" aria-label="Колесо управления iPod">
+                <button class="wheel-btn wheel-menu" id="wheel-menu" type="button">MENU</button>
+                <button class="wheel-btn wheel-prev" id="wheel-prev" type="button" aria-label="Предыдущий трек"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg></button>
+                <button class="wheel-btn wheel-next" id="wheel-next" type="button" aria-label="Следующий трек"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg></button>
+                <button class="wheel-btn wheel-play" id="wheel-play" type="button" aria-label="Воспроизвести или пауза">
+                    <svg id="wheel-icon-play" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 5 14 12 5 19 5 5"/><line x1="17" y1="6" x2="17" y2="18"/><line x1="21" y1="6" x2="21" y2="18"/></svg>
+                    <svg id="wheel-icon-pause" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="display: none;"><rect x="7" y="5" width="3.5" height="14"/><rect x="13.5" y="5" width="3.5" height="14"/></svg>
+                </button>
+                <button class="wheel-center" id="wheel-center" type="button">OK</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Командная строка -->
+    <button class="cmd-trigger" id="cmd-trigger" type="button" title="Открыть командную строку (или нажми /)">
+        <span>&gt;_</span><span class="cmd-trigger-hint">/</span>
+    </button>
+    <div class="cmd-overlay" id="cmd-overlay" aria-hidden="true">
+        <div class="cmd-box" role="dialog" aria-label="Командная строка">
+            <form class="cmd-form" id="cmd-form" autocomplete="off">
+                <span class="cmd-prefix">&gt;</span>
+                <input type="text" class="cmd-input" id="cmd-input" placeholder="Введите команду" spellcheck="false">
+            </form>
+            <div class="cmd-status" id="cmd-status">Enter — выполнить · Esc — закрыть</div>
+        </div>
+    </div>
+
+    <!-- Bad Apple & HESOYAM -->
+    <div class="bad-apple-overlay" id="bad-apple-overlay" aria-hidden="true">
+        <button class="bad-apple-close" id="bad-apple-close" type="button">ESC ×</button>
+        <video class="bad-apple-frame" id="bad-apple-video" src="" playsinline preload="none"></video>
+        <div class="bad-apple-controls">
+            <button class="bad-apple-pause" id="bad-apple-pause" type="button" aria-label="Пауза или возобновить">
+                <svg id="video-icon-play" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" style="display: none;"><path d="M8 5v14l11-7z"/></svg>
+                <svg id="video-icon-pause" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+            </button>
+        </div>
+    </div>
+    <div class="hesoyam-toast" id="hesoyam-toast" aria-hidden="true">
+        <video id="hesoyam-video" src="" playsinline preload="none"></video>
+    </div>
+
+    <div class="page-shell">
+        <main class="hero">
+            <section class="container">
+                <h1>TRANSIB<br><span class="brand-second-line">SERVICE</span></h1>
+
+                <button class="btn-main" id="btn-tg-auth" type="button" onclick="openTelegramAuth()">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M21.944 4.668a1.2 1.2 0 0 0-1.26-.195L2.76 11.385a1.2 1.2 0 0 0 .06 2.275l3.877 1.287 1.495 4.86a1.2 1.2 0 0 0 2.02.478l2.226-2.256 4.19 3.092a1.2 1.2 0 0 0 1.89-.724l3.153-14.23a1.2 1.2 0 0 0-.733-1.395ZM8.64 14.377l9.286-6.988-7.43 8.332-.288 3.025-1.568-4.369Z"/>
+                    </svg>
+                    <span id="btn-tg-auth-label">Войти через Telegram</span>
+                </button>
+            </section>
+
+            <!-- Блоки Профиль и Данные подписки -->
+            <section class="account-panels" aria-label="Кабинет пользователя">
+                <div class="panel-section">
+                    <h2>Профиль</h2>
+                    <div class="panel-frame">
+                        <div class="panel-card">
+                            <div class="panel-kv"><span>Аккаунт</span><span id="profile-username">—</span></div>
+                            <div class="panel-kv"><span>Telegram ID</span><span id="profile-id">—</span></div>
+                            <div class="panel-kv"><span>Осталось</span><span id="profile-sub-remaining">—</span></div>
+                            <div class="panel-kv"><span>До</span><span id="profile-sub-until">—</span></div>
+                            <div class="panel-actions">
+                                <button class="panel-btn tg" type="button" onclick="renewSubscription()">Продлить подписку</button>
+                                <button class="panel-btn danger" type="button" onclick="logoutTelegram()">Выйти</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="panel-section">
+                    <h2>Данные подписки</h2>
+                    <div class="panel-frame">
+                        <div class="panel-card">
+                            <div class="sub-url-row">
+                                <input class="sub-url-input" id="sub-link-input" type="text" readonly value="">
+                                <button class="panel-btn" id="btn-copy-sub" type="button" onclick="copySubscriptionLink()">Копировать</button>
+                            </div>
+                            <div class="panel-actions">
+                                <button class="panel-btn" type="button" onclick="openGuideModal()">Инструкция по подключению</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <aside class="project-news" aria-label="Новости проекта">
+                <h2>Новости проекта</h2>
+                <div class="project-news-frame" id="project-news-feed" aria-live="polite">
+                    <p class="news-state">Загружаем публикации…</p>
+                </div>
+                <a class="project-news-tg-link" href="https://t.me/transib_service" target="_blank" rel="noopener noreferrer" aria-label="Telegram-канал TRANSIB SERVICE" title="Telegram">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M21.944 4.668a1.2 1.2 0 0 0-1.26-.195L2.76 11.385a1.2 1.2 0 0 0 .06 2.275l3.877 1.287 1.495 4.86a1.2 1.2 0 0 0 2.02.478l2.226-2.256 4.19 3.092a1.2 1.2 0 0 0 1.89-.724l3.153-14.23a1.2 1.2 0 0 0-.733-1.395ZM8.64 14.377l9.286-6.988-7.43 8.332-.288 3.025-1.568-4.369Z"/>
+                    </svg>
+                </a>
+            </aside>
+        </main>
+
+        <div class="development-ticker" role="status" aria-label="Сайт в разработке">
+            <div class="development-ticker-track" aria-hidden="true">
+                <div class="development-ticker-group">
+                    <span>Сайт в разработке</span><span>¯\_(ツ)_/¯</span><span>Привет</span><span>Оформляйте подписки в Telegram</span><span>Сайт в разработке</span><span>ヽ(・∀・)ﾉ</span><span>Промокод на 3 дня подписки</span><span>Сайт в разработке</span><span>¯\_(ツ)_/¯</span><span>Оформляйте подписки в Telegram</span>
+                </div>
+                <div class="development-ticker-group">
+                    <span>Сайт в разработке</span><span>¯\_(ツ)_/¯</span><span>Привет</span><span>Оформляйте подписки в Telegram</span><span>Сайт в разработке</span><span>ヽ(・∀・)ﾉ</span><span>Промокод на 3 дня подписки</span><span>Сайт в разработке</span><span>¯\_(ツ)_/¯</span><span>Оформляйте подписки в Telegram</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="legal-links">
+        <button class="btn-secondary" onclick="openModal('modal-terms')">Пользовательское соглашение</button>
+        <button class="btn-secondary" onclick="openModal('modal-policy')">Политика конфиденциальности</button>
+    </div>
+
+    <!-- Модалка входа через Telegram -->
+    <div class="modal-overlay" id="modal-tg-auth" onclick="closeByOverlay(event)">
+        <div class="modal-content">
+            <h2>Вход через Telegram</h2>
+            <p class="modal-copy">Авторизуйтесь через бота TRANSIB SERVICE.</p>
+            <div class="tg-widget-box" id="tg-widget-container"></div>
+            <button class="btn-main" style="width: 100%;" onclick="forceClose()">Закрыть</button>
+        </div>
+    </div>
+
+    <!-- Модалка инструкции -->
+    <div class="modal-overlay" id="modal-guide" onclick="closeByOverlay(event)">
+        <div class="modal-content wide">
+            <h2>Инструкция по подключению</h2>
+            <div class="guide-tabs" role="tablist">
+                <button class="guide-tab active" type="button" data-platform="windows" onclick="switchGuideTab('windows')">Windows / macOS</button>
+                <button class="guide-tab" type="button" data-platform="android" onclick="switchGuideTab('android')">Android</button>
+                <button class="guide-tab" type="button" data-platform="ios" onclick="switchGuideTab('ios')">iOS / iPadOS</button>
+                <button class="guide-tab" type="button" data-platform="linux" onclick="switchGuideTab('linux')">Linux</button>
+            </div>
+            <div class="guide-body" id="guide-body"></div>
+            <button class="btn-main" style="width: 100%;" onclick="forceClose()">Закрыть</button>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modal-terms" onclick="closeByOverlay(event)">
+        <div class="modal-content wide">
+            <h2>Пользовательское соглашение</h2>
+            <div class="legal-scroll">
+                <h4>1. Общие положения</h4>
+                <p>1.1. Настоящее Пользовательское соглашение регулирует порядок использования онлайн-сервиса.</p>
+                <p>1.2. Используя Сервис, Пользователь подтверждает согласие с условиями настоящего Соглашения.</p>
+                <h4>2. Характер услуг</h4>
+                <p>2.1. Сервис предоставляет цифровые товары и услуги нематериального характера.</p>
+                <h4>3. Ответственность</h4>
+                <p>3.1. Сервис предоставляется на условиях «AS IS» («как есть»).</p>
+                <h4>4. Возвраты и поддержка</h4>
+                <p>4.1. По вопросам оплаты и возвратов обращайтесь в поддержку в Telegram в течение 24 часов.</p>
+            </div>
+            <button class="btn-main" style="width: 100%;" onclick="forceClose()">Закрыть</button>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modal-policy" onclick="closeByOverlay(event)">
+        <div class="modal-content wide">
+            <h2>Политика конфиденциальности</h2>
+            <div class="legal-scroll">
+                <h4>1. Общие положения</h4>
+                <p>1.1. Настоящая Политика конфиденциальности регулирует порядок обработки и защиты информации.</p>
+                <h4>2. Сбор информации</h4>
+                <p>2.1. Обрабатываются только минимально необходимые идентификаторы аккаунта и технические данные.</p>
+                <h4>3. Передача третьим лицам</h4>
+                <p>3.1. Данные не передаются третьим лицам, за исключением случаев, предусмотренных законом или работой платёжных систем.</p>
+            </div>
+            <button class="btn-main" style="width: 100%;" onclick="forceClose()">Закрыть</button>
+        </div>
+    </div>
+
+    <script>
+        const TG_AUTH_CONFIG = {
+            botUsername: '',
+            authEndpoint: '/api/auth/telegram',
+            renewUrl: 'https://t.me/transib_service'
+        };
+        const AUTH_STORAGE_KEY = 'transib_tg_user';
+
+        const GUIDE_CONTENT = {
+            windows: '<strong>Приложения:</strong> FLClashX, Hiddify Next, v2rayN.<ol><li>Скопируйте ссылку подписки в блоке «Данные подписки».</li><li>Откройте клиент → Profiles / Subscriptions → импорт по URL.</li><li>Обновите список серверов и включите прокси/TUN.</li></ol>',
+            android: '<strong>Приложения:</strong> Hiddify, v2rayNG, NekoBox.<ol><li>Скопируйте ссылку подписки.</li><li>Нажмите + → импорт подписки по ссылке.</li><li>Обновите подписку и разрешите VPN-профиль.</li></ol>',
+            ios: '<strong>Приложения:</strong> Streisand, V2Box, Hiddify.<ol><li>Скопируйте ссылку подписки.</li><li>Импортируйте из буфера обмена в клиенте.</li><li>Подтвердите профиль в настройках iOS.</li></ol>',
+            linux: '<strong>Приложения:</strong> Hiddify Desktop, Nekoray, sing-box.<ol><li>Скопируйте ссылку подписки.</li><li>Добавьте её в профиль клиента и запустите соединение.</li></ol>'
+        };
+
+        function getStoredUser() {
+            try { return JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY) || 'null'); } catch (_) { return null; }
+        }
+
+        function formatRemainingSubscription(expiresAtIso) {
+            if (!expiresAtIso) return { remaining: 'Нет подписки', until: '—' };
+            const target = new Date(expiresAtIso);
+            if (Number.isNaN(target.getTime())) return { remaining: 'Нет данных', until: '—' };
+            const diffMs = target.getTime() - Date.now();
+            const until = target.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+            if (diffMs <= 0) return { remaining: 'Истекла', until };
+            const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+            const hours = Math.floor((diffMs / (1000 * 60 * 60)) % 24);
+            return { remaining: days > 0 ? `${days} дн. ${hours} ч.` : `${hours} ч.`, until };
+        }
+
+        function syncAccountPanels(user) {
+            const sub = formatRemainingSubscription(user?.subscription_expires_at);
+            document.getElementById('profile-username').textContent = user ? (user.username ? `@${user.username}` : user.first_name) : '—';
+            document.getElementById('profile-id').textContent = user ? String(user.id ?? '—') : '—';
+            document.getElementById('profile-sub-remaining').textContent = user ? sub.remaining : '—';
+            document.getElementById('profile-sub-until').textContent = user ? sub.until : '—';
+            document.getElementById('sub-link-input').value = user ? (user.subscription_url || `https://sub.transib.local/u/${user.id}`) : '';
+        }
+
+        function renderAuthState() {
+            const btnLabel = document.getElementById('btn-tg-auth-label');
+            const user = getStoredUser();
+            const isAuthed = Boolean(user && (user.username || user.first_name || user.id));
+
+            document.body.classList.toggle('not-authenticated', !isAuthed);
+            syncAccountPanels(isAuthed ? user : null);
+            if (btnLabel) btnLabel.textContent = isAuthed && user.username ? `@${user.username}` : 'Войти через Telegram';
+
+            if (!isAuthed) {
+                document.getElementById('cmd-overlay')?.classList.remove('active');
+                document.getElementById('ipod-modal')?.classList.remove('active');
+                document.getElementById('player-dock')?.classList.remove('expanded');
+                document.getElementById('top-bar-authed')?.classList.remove('player-open');
+                const bgAudio = document.getElementById('bg-audio');
+                if (bgAudio && !bgAudio.paused) bgAudio.pause();
+            }
+        }
+
+        window.onTelegramAuth = async function(user) {
+            let serverData = null;
+            try {
+                if (TG_AUTH_CONFIG.authEndpoint && location.protocol.startsWith('http')) {
+                    const res = await fetch(TG_AUTH_CONFIG.authEndpoint, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        credentials: 'include',
+                        body: JSON.stringify(user)
+                    });
+                    if (res.ok) serverData = await res.json().catch(() => null);
+                }
+            } catch (_) {}
+
+            const record = {
+                id: user.id,
+                username: user.username || '',
+                first_name: user.first_name || 'Пользователь',
+                subscription_expires_at: serverData?.subscription_expires_at || new Date(Date.now() + 30 * 86400000).toISOString(),
+                subscription_url: serverData?.subscription_url || `https://sub.transib.local/u/${user.id}`
+            };
+            localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(record));
+            renderAuthState();
+            forceClose();
+        };
+
+        function logoutTelegram() {
+            localStorage.removeItem(AUTH_STORAGE_KEY);
+            renderAuthState();
+        }
+
+        function renewSubscription() {
+            window.open(TG_AUTH_CONFIG.renewUrl, '_blank', 'noopener,noreferrer');
+        }
+
+        async function copySubscriptionLink() {
+            const input = document.getElementById('sub-link-input');
+            const btn = document.getElementById('btn-copy-sub');
+            if (!input?.value) return;
+            try { await navigator.clipboard.writeText(input.value); } catch (_) { input.select(); document.execCommand('copy'); }
+            if (btn) { const prev = btn.textContent; btn.textContent = 'Скопировано'; setTimeout(() => { btn.textContent = prev; }, 1500); }
+        }
+
+        function switchGuideTab(platform) {
+            document.querySelectorAll('.guide-tab').forEach((tab) => tab.classList.toggle('active', tab.dataset.platform === platform));
+            const body = document.getElementById('guide-body');
+            if (body) body.innerHTML = GUIDE_CONTENT[platform] || GUIDE_CONTENT.windows;
+        }
+
+        function openGuideModal() {
+            switchGuideTab('windows');
+            openModal('modal-guide');
+        }
+
+        function mountTelegramWidget() {
+            const container = document.getElementById('tg-widget-container');
+            if (!container) return;
+            container.innerHTML = '';
+            if (!TG_AUTH_CONFIG.botUsername) {
+                container.innerHTML = '<p class="tg-hint">Не задан botUsername в TG_AUTH_CONFIG.</p>';
+                const demoBtn = document.createElement('button');
+                demoBtn.type = 'button';
+                demoBtn.className = 'tg-demo-btn';
+                demoBtn.textContent = 'Тестовый вход (локально)';
+                demoBtn.onclick = () => window.onTelegramAuth({ id: 100000, username: 'demo_user', first_name: 'Demo' });
+                container.appendChild(demoBtn);
+                return;
+            }
+            const script = document.createElement('script');
+            script.async = true;
+            script.src = 'https://telegram.org/js/telegram-widget.js?22';
+            script.setAttribute('data-telegram-login', TG_AUTH_CONFIG.botUsername);
+            script.setAttribute('data-size', 'large');
+            script.setAttribute('data-radius', '20');
+            script.setAttribute('data-onauth', 'onTelegramAuth(user)');
+            script.setAttribute('data-request-access', 'write');
+            container.appendChild(script);
+        }
+
+        function openTelegramAuth() {
+            mountTelegramWidget();
+            openModal('modal-tg-auth');
+        }
+
+        function initAudioPlayer() {
+            const topBar = document.getElementById('top-bar-authed');
+            const playerDock = document.getElementById('player-dock');
+            const expandBtn = document.getElementById('btn-player-expand');
+            const playerPanel = document.getElementById('audio-player-panel');
+
+            const audio = document.getElementById('bg-audio');
+            const btnPlay = document.getElementById('btn-play');
+            const iconPlay = document.getElementById('icon-play');
+            const iconPause = document.getElementById('icon-pause');
+            const btnSkip = document.getElementById('btn-skip');
+            const progressBar = document.getElementById('progress-bar');
+            const progressFill = document.getElementById('progress-fill');
+            const timeDisplay = document.getElementById('time-display');
+            const trackTitle = document.getElementById('track-title');
+            const fileInput = document.getElementById('audio-file-input');
+            const btnIpodToggle = document.getElementById('btn-ipod-toggle');
+            const ipodModal = document.getElementById('ipod-modal');
+            const ipodClose = document.getElementById('ipod-close');
+            const ipodStatusLabel = document.getElementById('ipod-status-label');
+            const ipodTrackList = document.getElementById('ipod-track-list');
+            const ipodViewNow = document.getElementById('ipod-view-now');
+            const ipodNowIndex = document.getElementById('ipod-now-index');
+            const ipodNowTitle = document.getElementById('ipod-now-title');
+            const ipodNowArtist = document.getElementById('ipod-now-artist');
+            const ipodProgressBar = document.getElementById('ipod-progress-bar');
+            const ipodProgressFill = document.getElementById('ipod-progress-fill');
+            const ipodTimeCurrent = document.getElementById('ipod-time-current');
+            const ipodTimeTotal = document.getElementById('ipod-time-total');
+            const wheelMenu = document.getElementById('wheel-menu');
+            const wheelPrev = document.getElementById('wheel-prev');
+            const wheelNext = document.getElementById('wheel-next');
+            const wheelPlay = document.getElementById('wheel-play');
+            const wheelIconPlay = document.getElementById('wheel-icon-play');
+            const wheelIconPause = document.getElementById('wheel-icon-pause');
+            const wheelCenter = document.getElementById('wheel-center');
+            const canvas = document.getElementById('wave-canvas');
+            const ctx = canvas.getContext('2d');
+
+            let hideDockTimer = null;
+
+            function syncPanelWidth() {
+                const w = playerPanel.offsetWidth || 390;
+                topBar.style.setProperty('--player-panel-width', `${w}px`);
+            }
+
+            function setPlayerExpanded(expanded) {
+                clearTimeout(hideDockTimer);
+                if (expanded) {
+                    syncPanelWidth();
+                    playerDock.classList.add('expanded');
+                    topBar.classList.add('player-open');
+                    expandBtn.setAttribute('aria-expanded', 'true');
+                } else {
+                    playerDock.classList.remove('expanded');
+                    topBar.classList.remove('player-open');
+                    expandBtn.setAttribute('aria-expanded', 'false');
+                }
+            }
+
+            playerDock.addEventListener('mouseenter', () => setPlayerExpanded(true));
+            playerDock.addEventListener('mouseleave', () => {
+                clearTimeout(hideDockTimer);
+                hideDockTimer = setTimeout(() => {
+                    if (!playerDock.contains(document.activeElement)) {
+                        setPlayerExpanded(false);
+                    }
+                }, 180);
+            });
+            expandBtn.addEventListener('click', () => {
+                const isOpen = playerDock.classList.contains('expanded');
+                setPlayerExpanded(!isOpen);
+            });
+            playerDock.addEventListener('focusout', () => {
+                clearTimeout(hideDockTimer);
+                hideDockTimer = setTimeout(() => {
+                    if (!playerDock.matches(':hover') && !playerDock.contains(document.activeElement)) {
+                        setPlayerExpanded(false);
+                    }
+                }, 180);
+            });
+
+            const playlist = [
+                { title: 'music.mp3', artist: 'TRANSIB', src: 'music.mp3' },
+                { title: 'night_drive.mp3', artist: 'TRANSIB MIX', src: 'track2.mp3' },
+                { title: 'rail_ambient.mp3', artist: 'TRANSIB MIX', src: 'track3.mp3' }
+            ];
+            let currentIndex = 0, ipodView = 'list', audioCtx = null, analyser = null, dataArray = null, freqArray = null, isGraphReady = false, phase = 0;
+
+            function resizeCanvas() {
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                canvas.width = window.innerWidth * dpr;
+                canvas.height = window.innerHeight * dpr;
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
+            resizeCanvas();
+            window.addEventListener('resize', () => { resizeCanvas(); syncPanelWidth(); });
+
+            function setupAudioGraph() {
+                if (isGraphReady) return;
+                const AC = window.AudioContext || window.webkitAudioContext;
+                if (!AC) return;
+                audioCtx = new AC();
+                analyser = audioCtx.createAnalyser();
+                analyser.fftSize = 256;
+                analyser.smoothingTimeConstant = 0.82;
+                const src = audioCtx.createMediaElementSource(audio);
+                src.connect(analyser);
+                analyser.connect(audioCtx.destination);
+                dataArray = new Uint8Array(analyser.fftSize);
+                freqArray = new Uint8Array(analyser.frequencyBinCount);
+                isGraphReady = true;
+            }
+
+            const formatTime = (s) => (!Number.isFinite(s) || s < 0 ? '0:00' : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`);
+
+            function setIpodView(view) {
+                ipodView = view;
+                ipodTrackList.classList.toggle('hidden', view !== 'list');
+                ipodViewNow.classList.toggle('active', view === 'now');
+                ipodStatusLabel.textContent = view === 'list' ? 'ТРЕКИ' : (audio.paused ? 'ПАУЗА' : 'ИГРАЕТ');
+            }
+
+            function renderIpodTracks() {
+                ipodTrackList.innerHTML = '';
+                playlist.forEach((track, idx) => {
+                    const item = document.createElement('button');
+                    item.type = 'button';
+                    item.className = 'ipod-track-item' + (idx === currentIndex ? ' active' : '');
+                    item.innerHTML = `<span class="ipod-track-item-name">${track.title}</span><span>${idx === currentIndex && !audio.paused ? '♪' : '›'}</span>`;
+                    item.addEventListener('click', () => { selectTrack(idx, true); setIpodView('now'); });
+                    ipodTrackList.appendChild(item);
+                });
+            }
+
+            function syncTrackLabels() {
+                const track = playlist[currentIndex];
+                trackTitle.textContent = track.title;
+                ipodNowIndex.textContent = `${currentIndex + 1} / ${playlist.length}`;
+                ipodNowTitle.textContent = track.title;
+                ipodNowArtist.textContent = track.artist;
+                renderIpodTracks();
+            }
+
+            function updatePlayUI(playing) {
+                iconPlay.style.display = playing ? 'none' : 'block';
+                iconPause.style.display = playing ? 'block' : 'none';
+                wheelIconPlay.style.display = playing ? 'none' : 'block';
+                wheelIconPause.style.display = playing ? 'block' : 'none';
+                if (ipodView === 'now') ipodStatusLabel.textContent = playing ? 'ИГРАЕТ' : 'ПАУЗА';
+                renderIpodTracks();
+            }
+
+            async function togglePlay(forcePlay = false) {
+                try {
+                    setupAudioGraph();
+                    if (audioCtx?.state === 'suspended') await audioCtx.resume();
+                    if (forcePlay || audio.paused) await audio.play(); else audio.pause();
+                } catch (_) {}
+            }
+
+            function selectTrack(index, autoPlay = false) {
+                currentIndex = (index + playlist.length) % playlist.length;
+                audio.src = playlist[currentIndex].src;
+                progressFill.style.width = ipodProgressFill.style.width = '0%';
+                timeDisplay.textContent = ipodTimeCurrent.textContent = ipodTimeTotal.textContent = '0:00';
+                syncTrackLabels();
+                if (autoPlay) togglePlay(true);
+            }
+
+            btnIpodToggle.addEventListener('click', () => { forceClose(); ipodModal.classList.add('active'); btnIpodToggle.classList.add('active'); });
+            ipodClose.addEventListener('click', () => { ipodModal.classList.remove('active'); btnIpodToggle.classList.remove('active'); });
+            wheelMenu.addEventListener('click', () => setIpodView(ipodView === 'list' ? 'now' : 'list'));
+            wheelPrev.addEventListener('click', () => selectTrack(currentIndex - 1, !audio.paused));
+            wheelNext.addEventListener('click', () => selectTrack(currentIndex + 1, !audio.paused));
+            wheelPlay.addEventListener('click', () => togglePlay());
+            wheelCenter.addEventListener('click', () => ipodView === 'list' ? (selectTrack(currentIndex, true), setIpodView('now')) : togglePlay());
+            btnPlay.addEventListener('click', () => togglePlay());
+            btnSkip.addEventListener('click', () => { audio.currentTime = Number.isFinite(audio.duration) ? Math.min(audio.currentTime + 30, audio.duration) : audio.currentTime + 30; });
+
+            const seekByBar = (bar, e) => {
+                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+                const rect = bar.getBoundingClientRect();
+                audio.currentTime = Math.min(Math.max((e.clientX - rect.left) / rect.width, 0), 1) * audio.duration;
+            };
+            progressBar.addEventListener('click', (e) => seekByBar(progressBar, e));
+            ipodProgressBar.addEventListener('click', (e) => seekByBar(ipodProgressBar, e));
+            fileInput.addEventListener('change', (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                playlist.push({ title: file.name.replace(/\.[^/.]+$/, ''), artist: 'ЛОКАЛЬНЫЙ ФАЙЛ', src: URL.createObjectURL(file) });
+                selectTrack(playlist.length - 1, true);
+                setIpodView('now');
+            });
+
+            audio.addEventListener('play', () => updatePlayUI(true));
+            audio.addEventListener('pause', () => updatePlayUI(false));
+            audio.addEventListener('ended', () => selectTrack(currentIndex + 1, true));
+            audio.addEventListener('loadedmetadata', () => { ipodTimeTotal.textContent = formatTime(audio.duration); });
+            audio.addEventListener('timeupdate', () => {
+                const f = formatTime(audio.currentTime);
+                timeDisplay.textContent = ipodTimeCurrent.textContent = f;
+                if (Number.isFinite(audio.duration) && audio.duration > 0) {
+                    const pct = (audio.currentTime / audio.duration) * 100;
+                    progressFill.style.width = ipodProgressFill.style.width = `${pct}%`;
+                }
+            });
+
+            syncTrackLabels();
+            setIpodView('list');
+            syncPanelWidth();
+
+            function drawWaves() {
+                const w = window.innerWidth, h = window.innerHeight;
+                ctx.clearRect(0, 0, w, h);
+                let bass = 0;
+                if (isGraphReady && !audio.paused) {
+                    analyser.getByteTimeDomainData(dataArray);
+                    analyser.getByteFrequencyData(freqArray);
+                    let sum = 0; for (let i = 0; i < 16; i++) sum += freqArray[i];
+                    bass = sum / (16 * 255);
+                }
+                phase += 0.015 + bass * 0.055;
+                const centerY = h * 0.56;
+                [{ amp: 1, alpha: 0.9, width: 2.4, blur: 22, speed: 1, freq: 1.8 }, { amp: 0.7, alpha: 0.45, width: 1.6, blur: 14, speed: -0.7, freq: 2.6 }, { amp: 0.45, alpha: 0.25, width: 1.1, blur: 10, speed: 0.4, freq: 3.4 }].forEach((layer) => {
+                    ctx.save();
+                    ctx.beginPath();
+                    ctx.strokeStyle = `rgba(255, 255, 255, ${layer.alpha})`;
+                    ctx.lineWidth = layer.width;
+                    ctx.shadowColor = 'rgba(255, 255, 255, 0.95)';
+                    ctx.shadowBlur = layer.blur + bass * 22;
+                    for (let i = 0; i <= 120; i++) {
+                        const t = i / 120, x = t * w, env = Math.sin(t * Math.PI);
+                        const waveVal = isGraphReady && !audio.paused ? (dataArray[Math.floor(t * (dataArray.length - 1))] - 128) / 128 : 0;
+                        const y = centerY + (waveVal * 110 + Math.sin(t * Math.PI * 2 * layer.freq + phase * layer.speed) * (10 + bass * 58)) * layer.amp * env;
+                        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                    }
+                    ctx.stroke();
+                    ctx.restore();
+                });
+                requestAnimationFrame(drawWaves);
+            }
+            drawWaves();
+        }
+
+        function initCommandBar() {
+            const trigger = document.getElementById('cmd-trigger'), overlay = document.getElementById('cmd-overlay'), form = document.getElementById('cmd-form'), input = document.getElementById('cmd-input'), status = document.getElementById('cmd-status');
+            const badAppleOverlay = document.getElementById('bad-apple-overlay'), badAppleVideo = document.getElementById('bad-apple-video'), badApplePause = document.getElementById('bad-apple-pause'), badAppleClose = document.getElementById('bad-apple-close'), bgAudio = document.getElementById('bg-audio');
+            const updateVideoUI = (paused) => { document.getElementById('video-icon-play').style.display = paused ? 'block' : 'none'; document.getElementById('video-icon-pause').style.display = paused ? 'none' : 'block'; badAppleOverlay.classList.toggle('paused', paused); };
+            const openCmd = () => { if (document.body.classList.contains('not-authenticated')) return; forceClose(); overlay.classList.add('active'); status.textContent = 'Enter — выполнить · Esc — закрыть'; status.classList.remove('error'); input.value = ''; setTimeout(() => input.focus(), 40); };
+            const closeCmd = () => overlay.classList.remove('active');
+            const stopBadApple = () => { badAppleOverlay.classList.remove('active', 'paused'); badAppleVideo.pause(); badAppleVideo.removeAttribute('src'); badAppleVideo.load(); if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {}); };
+
+            trigger.addEventListener('click', openCmd);
+            overlay.addEventListener('click', (e) => { if (e.target === overlay) closeCmd(); });
+            badAppleClose.addEventListener('click', stopBadApple);
+            badApplePause.addEventListener('click', () => badAppleVideo.paused ? badAppleVideo.play().catch(() => {}) : badAppleVideo.pause());
+            badAppleVideo.addEventListener('play', () => updateVideoUI(false));
+            badAppleVideo.addEventListener('pause', () => updateVideoUI(true));
+            form.addEventListener('submit', (e) => {
+                e.preventDefault();
+                if (input.value.trim().toLowerCase().replace(/\s+/g, ' ') === 'bad apple') {
+                    closeCmd();
+                    if (bgAudio && !bgAudio.paused) bgAudio.pause();
+                    badAppleOverlay.classList.add('active');
+                    badAppleVideo.src = 'bad-apple.mp4';
+                    badAppleVideo.play().catch(() => updateVideoUI(true));
+                } else {
+                    status.textContent = `Неизвестная команда: "${input.value.trim()}"`;
+                    status.classList.add('error');
+                }
+            });
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') { if (badAppleOverlay.classList.contains('active')) stopBadApple(); else closeCmd(); return; }
+                if (document.body.classList.contains('not-authenticated')) return;
+                const isTyping = document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName);
+                if (!isTyping && (e.key === '/' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'))) { e.preventDefault(); openCmd(); }
+            });
+        }
+
+        function initHesoyamCheat() {
+            const toast = document.getElementById('hesoyam-toast'), video = document.getElementById('hesoyam-video'), bgAudio = document.getElementById('bg-audio');
+            let buffer = '', timer = null;
+            document.addEventListener('keydown', (e) => {
+                if (document.body.classList.contains('not-authenticated') || e.ctrlKey || e.metaKey || e.altKey) return;
+                const t = e.target;
+                if (t && ['INPUT', 'TEXTAREA'].includes(t.tagName)) return;
+                if (e.key.length === 1) {
+                    buffer = (buffer + e.key.toLowerCase()).slice(-7);
+                    if (buffer === 'hesoyam') {
+                        buffer = '';
+                        const wasPlaying = bgAudio && !bgAudio.paused;
+                        if (wasPlaying) bgAudio.pause();
+                        clearTimeout(timer);
+                        toast.classList.add('active');
+                        video.src = 'hesoyam.mp4';
+                        video.play().catch(() => {});
+                        const done = () => { toast.classList.remove('active'); video.pause(); if (wasPlaying) bgAudio.play().catch(() => {}); };
+                        video.onended = done;
+                        timer = setTimeout(done, 4000);
+                    }
+                }
+            });
+        }
+
+        function openModal(id) { forceClose(); document.getElementById(id)?.classList.add('active'); }
+        function forceClose() { document.querySelectorAll('.modal-overlay').forEach((m) => m.classList.remove('active')); document.getElementById('ipod-modal')?.classList.remove('active'); document.getElementById('btn-ipod-toggle')?.classList.remove('active'); }
+        function closeByOverlay(e) { if (e.target.classList.contains('modal-overlay') || e.target.classList.contains('ipod-modal-overlay')) forceClose(); }
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape') forceClose(); });
+
+        const isSafeUrl = (url) => typeof url === 'string' && /^https?:\/\//i.test(url.trim());
+        const EMOJI_REGEX = /[\p{Extended_Pictographic}\u{1F3FB}-\u{1F3FF}\u{1F9B0}-\u{1F9B3}\u{200D}\u{FE0F}]/gu;
+        const FOOTER_LINE_REGEX = /^(?:наш\s+бот|тех\.?\s*поддержка|сайт(?:\s*\([^)]*\))?)(?:\s*[|│¦/]\s*(?:наш\s+бот|тех\.?\s*поддержка|сайт(?:\s*\([^)]*\))?))*$/i;
+
+        function extractFormattedPost(doc, fallbackTitle) {
+            const clone = doc.body.cloneNode(true);
+            clone.querySelectorAll('tg-emoji, .tg-custom-emoji, i.emoji, img, script, style').forEach((el) => el.remove());
+            clone.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
+            clone.querySelectorAll('p, div, blockquote, h1, h2, h3, h4').forEach((b) => b.append('\n\n'));
+
+            let text = (clone.textContent || fallbackTitle || '')
+                .replace(/[\u00a0\u200b-\u200f\u2060\ufeff]/g, ' ')
+                .replace(/\r\n?/g, '\n')
+                .replace(/(?:^|\n)[^\n]*наш\s+бот\s*(?:\||│|¦|\/)[^\n]*(?=\n|$)/gi, '')
+                .replace(/\s*наш\s+бот\s*(?:\||│|¦|\/)[\s\S]*$/gi, '');
+
+            const lines = text
+                .split('\n')
+                .map((l) => l.replace(EMOJI_REGEX, '').replace(/[ \t]+/g, ' ').trim())
+                .filter((l) => !FOOTER_LINE_REGEX.test(l));
+
+            const compact = [];
+            for (const line of lines) {
+                if (line === '') {
+                    if (compact.length > 0 && compact[compact.length - 1] !== '') compact.push('');
+                } else compact.push(line);
+            }
+
+            const cleaned = compact.join('\n').trim();
+            if (!cleaned) return null;
+            const firstBreak = cleaned.indexOf('\n');
+            return firstBreak === -1
+                ? { lead: cleaned, rest: '' }
+                : { lead: cleaned.slice(0, firstBreak).trim(), rest: cleaned.slice(firstBreak + 1).replace(/^\n+/, '') };
+        }
+
+        async function loadProjectNews() {
+            const feed = document.getElementById('project-news-feed');
+            if (!feed) return;
+            const api = 'https://api.rss2json.com/v1/api.json?rss_url=' + encodeURIComponent('https://rsshub.app/telegram/channel/transib_service');
+            try {
+                const res = await fetch(api);
+                const data = await res.json();
+                if (data.status !== 'ok' || !Array.isArray(data.items) || !data.items.length) throw new Error();
+                feed.replaceChildren();
+                data.items.slice(0, 8).forEach((item) => {
+                    const card = document.createElement('article');
+                    card.className = 'news-card';
+                    if (item.pubDate) {
+                        const d = new Date(item.pubDate);
+                        if (!Number.isNaN(d.getTime())) {
+                            const el = document.createElement('div');
+                            el.className = 'news-card-date';
+                            el.textContent = d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+                            card.appendChild(el);
+                        }
+                    }
+
+                    const doc = new DOMParser().parseFromString(item.description || item.content || '', 'text/html');
+                    const images = new Set();
+                    if (isSafeUrl(item.thumbnail)) images.add(item.thumbnail.trim());
+                    if (item.enclosure && isSafeUrl(item.enclosure.link)) images.add(item.enclosure.link.trim());
+                    doc.querySelectorAll('img').forEach((img) => {
+                        const src = img.getAttribute('src') || img.getAttribute('data-src');
+                        if (isSafeUrl(src) && !img.closest('tg-emoji')) images.add(src.trim());
+                    });
+
+                    if (images.size > 0) {
+                        const media = document.createElement('div');
+                        media.className = 'news-card-media';
+                        images.forEach((src) => {
+                            const image = document.createElement('img');
+                            image.className = 'news-card-image';
+                            image.src = src;
+                            image.alt = '';
+                            image.loading = 'lazy';
+                            image.onerror = () => {
+                                image.remove();
+                                if (!media.childElementCount) media.remove();
+                            };
+                            media.appendChild(image);
+                        });
+                        card.appendChild(media);
+                    }
+
+                    const parts = extractFormattedPost(doc, item.title);
+                    if (parts) {
+                        const p = document.createElement('p');
+                        p.className = 'news-card-text';
+                        const strong = document.createElement('strong');
+                        strong.className = 'news-card-lead';
+                        strong.textContent = parts.lead;
+                        p.appendChild(strong);
+                        if (parts.rest) p.appendChild(document.createTextNode(parts.rest));
+                        card.appendChild(p);
+                    }
+                    if (isSafeUrl(item.link)) {
+                        const a = document.createElement('a');
+                        a.className = 'news-card-link';
+                        a.href = item.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
+                        a.textContent = 'Читать в Telegram';
+                        card.appendChild(a);
+                    }
+                    feed.appendChild(card);
+                });
+            } catch (_) {
+                feed.innerHTML = '<p class="news-state">Лента временно недоступна в браузере. Откройте канал в Telegram.</p>';
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            renderAuthState();
+            initAudioPlayer();
+            initCommandBar();
+            initHesoyamCheat();
+            loadProjectNews();
+        });
+    </script>
+</body>
+</html>
